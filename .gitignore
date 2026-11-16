@@ -1,0 +1,13 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.streamlit/
+.idea/
+.vscode/
+*.log
+data/*.csv
+!data/.gitkeep
+assets/logo.jpg
