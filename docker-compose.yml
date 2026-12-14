@@ -1,0 +1,45 @@
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Backend/Dockerfile
+    container_name: moviemind-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Frontend/Dockerfile
+    container_name: moviemind-frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  # Prints application URLs when Docker starts.
+  startup:
+    image: alpine:latest
+    container_name: moviemind-startup
+    depends_on:
+      - backend
+      - frontend
+    command:
+      - /bin/sh
+      - -c
+      - |
+        echo ""
+        echo "======================================"
+        echo "       MOVIEMIND AI IS STARTING"
+        echo "======================================"
+        echo "Frontend:  http://localhost:5173"
+        echo "Backend:   http://localhost:8000"
+        echo "API Docs:  http://localhost:8000/docs"
+        echo "Health:    http://localhost:8000/api/health"
+        echo "======================================"
+    restart: "no"
