@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from model.recommender import MovieRecommender, MovieNotFoundError
 from utils.api import (
@@ -19,7 +20,7 @@ from utils.api import (
 app = FastAPI(
     title="MovieMind AI API",
     description="AI-powered movie discovery and recommendation backend",
-    version="2.0.0",
+    version="2.1.0",
 )
 
 app.add_middleware(
@@ -31,6 +32,29 @@ app.add_middleware(
 )
 
 recommender: MovieRecommender | None = None
+
+
+class TasteProfileRequest(BaseModel):
+    movie_ids: list[int] = Field(..., min_length=1, max_length=10)
+    limit: int = Field(default=12, ge=1, le=50)
+    exclude_ids: list[int] = Field(default_factory=list)
+    liked_ids: list[int] = Field(default_factory=list)
+    disliked_ids: list[int] = Field(default_factory=list)
+    genres: list[str] | None = None
+    min_rating: float | None = None
+    max_runtime: float | None = None
+    year_min: int | None = None
+    year_max: int | None = None
+    sort_by: str = "relevance"
+
+
+class MoodSearchRequest(BaseModel):
+    query: str
+    limit: int = Field(default=12, ge=1, le=50)
+    exclude_ids: list[int] = Field(default_factory=list)
+    liked_ids: list[int] = Field(default_factory=list)
+    disliked_ids: list[int] = Field(default_factory=list)
+    sort_by: str = "relevance"
 
 
 def get_recommender() -> MovieRecommender:
@@ -127,6 +151,24 @@ def dataframe_to_movies(dataframe: pd.DataFrame) -> list[dict]:
     return enrich_movies(movies)
 
 
+def filter_kwargs(
+    genres: list[str] | None = None,
+    min_rating: float | None = None,
+    max_runtime: float | None = None,
+    year_min: int | None = None,
+    year_max: int | None = None,
+    sort_by: str = "relevance",
+) -> dict:
+    return {
+        "genres": genres,
+        "min_rating": min_rating,
+        "max_runtime": max_runtime,
+        "year_min": year_min,
+        "year_max": year_max,
+        "sort_by": sort_by or "relevance",
+    }
+
+
 @app.get("/")
 def home():
     return {
@@ -161,9 +203,18 @@ def health_check():
 @app.get("/api/movies/popular")
 def get_popular_movies(
     limit: int = Query(default=20, ge=1, le=100),
+    genres: list[str] | None = Query(default=None),
+    min_rating: float | None = Query(default=None, ge=0, le=10),
+    max_runtime: float | None = Query(default=None, ge=1),
+    year_min: int | None = Query(default=None, ge=1900, le=2100),
+    year_max: int | None = Query(default=None, ge=1900, le=2100),
+    sort_by: str = Query(default="relevance"),
 ):
     model = get_recommender()
-    movies = model.popular(n=limit)
+    movies = model.popular(
+        n=limit,
+        **filter_kwargs(genres, min_rating, max_runtime, year_min, year_max, sort_by),
+    )
 
     return {
         "total": len(movies),
@@ -171,7 +222,6 @@ def get_popular_movies(
     }
 
 
-# NEW: Select a random movie from the complete dataset.
 @app.get("/api/movies/random")
 def get_random_movie():
     model = get_recommender()
@@ -185,6 +235,12 @@ def get_random_movie():
 def search_movies(
     q: str = Query(default=""),
     limit: int = Query(default=20, ge=1, le=100),
+    genres: list[str] | None = Query(default=None),
+    min_rating: float | None = Query(default=None, ge=0, le=10),
+    max_runtime: float | None = Query(default=None, ge=1),
+    year_min: int | None = Query(default=None, ge=1900, le=2100),
+    year_max: int | None = Query(default=None, ge=1900, le=2100),
+    sort_by: str = Query(default="relevance"),
 ):
     model = get_recommender()
 
@@ -195,7 +251,11 @@ def search_movies(
             "movies": [],
         }
 
-    results = model.search(q, limit=limit)
+    results = model.search(
+        q,
+        limit=limit,
+        **filter_kwargs(genres, min_rating, max_runtime, year_min, year_max, sort_by),
+    )
 
     return {
         "query": q,
@@ -223,6 +283,12 @@ def get_recommendations(
     movie_id: int,
     limit: int = Query(default=10, ge=1, le=50),
     genres: list[str] | None = Query(default=None),
+    min_rating: float | None = Query(default=None, ge=0, le=10),
+    max_runtime: float | None = Query(default=None, ge=1),
+    year_min: int | None = Query(default=None, ge=1900, le=2100),
+    year_max: int | None = Query(default=None, ge=1900, le=2100),
+    sort_by: str = Query(default="relevance"),
+    exclude_ids: list[int] | None = Query(default=None),
 ):
     model = get_recommender()
 
@@ -233,6 +299,12 @@ def get_recommendations(
             movie_id=movie_id,
             top_n=limit,
             genres=genres,
+            min_rating=min_rating,
+            max_runtime=max_runtime,
+            year_min=year_min,
+            year_max=year_max,
+            sort_by=sort_by,
+            exclude_ids=exclude_ids,
         )
 
         return {
@@ -279,4 +351,71 @@ def get_title_suggestions(
 
     return {
         "suggestions": model.suggest_titles(q, n=5),
+    }
+
+
+@app.post("/api/recommendations/taste-profile")
+def taste_profile_recommendations(body: TasteProfileRequest):
+    model = get_recommender()
+
+    try:
+        results = model.taste_profile(
+            body.movie_ids,
+            top_n=body.limit,
+            exclude_ids=body.exclude_ids,
+            liked_ids=body.liked_ids,
+            disliked_ids=body.disliked_ids,
+            genres=body.genres,
+            min_rating=body.min_rating,
+            max_runtime=body.max_runtime,
+            year_min=body.year_min,
+            year_max=body.year_max,
+            sort_by=body.sort_by,
+        )
+        seeds = dataframe_to_movies(model.get_movies(body.movie_ids))
+        return {
+            "seeds": seeds,
+            "total": len(results),
+            "recommendations": dataframe_to_movies(results),
+        }
+    except MovieNotFoundError as error:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": str(error),
+                "suggestions": error.suggestions,
+            },
+        )
+
+
+@app.post("/api/movies/mood-search")
+def mood_search_movies(body: MoodSearchRequest):
+    model = get_recommender()
+
+    if not body.query.strip():
+        return {
+            "query": body.query,
+            "applied_filters": {},
+            "matched_terms": [],
+            "total": 0,
+            "movies": [],
+        }
+
+    results, parsed = model.mood_search(
+        body.query,
+        top_n=body.limit,
+        exclude_ids=body.exclude_ids,
+        liked_ids=body.liked_ids,
+        disliked_ids=body.disliked_ids,
+        sort_by=body.sort_by,
+    )
+
+    applied = {k: v for k, v in parsed.get("filters", {}).items() if v is not None}
+
+    return {
+        "query": body.query,
+        "applied_filters": applied,
+        "matched_terms": parsed.get("matched_terms", []),
+        "total": len(results),
+        "movies": dataframe_to_movies(results),
     }
