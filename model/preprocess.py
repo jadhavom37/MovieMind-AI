@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import re
 from pathlib import Path
 
 import pandas as pd
@@ -63,40 +62,11 @@ def _names_from_records(value, key: str = "name", limit: int | None = None) -> l
     return names
 
 
-def _collapse_token(text: str) -> str:
-    """Remove spaces so multi-word names stay one TF-IDF token."""
-    return re.sub(r"\s+", "", text)
-
-
 def extract_director(crew_value) -> str:
     for person in _parse_json_column(crew_value):
         if isinstance(person, dict) and person.get("job") == "Director":
             return str(person.get("name", "")).strip()
     return ""
-
-
-def _clean_text(text: str) -> str:
-    text = text.lower()
-    text = re.sub(r"[^a-z0-9\s]", " ", text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
-
-
-def build_soup(row: pd.Series) -> str:
-    genres = [_collapse_token(name).lower() for name in row["genres_list"]]
-    keywords = [_collapse_token(name).lower() for name in row["keywords_list"][:12]]
-    cast = [_collapse_token(name).lower() for name in row["cast_list"][:4]]
-    director = _collapse_token(row["director"]).lower() if row["director"] else ""
-    overview = _clean_text(str(row.get("overview") or ""))
-    parts: list[str] = []
-    parts.extend(genres * 3)
-    parts.extend(keywords * 2)
-    parts.extend(cast)
-    if director:
-        parts.extend([director] * 3)
-    if overview:
-        parts.append(overview)
-    return " ".join(parts)
 
 
 def load_raw_movies() -> pd.DataFrame:
@@ -124,7 +94,7 @@ def load_raw_movies() -> pd.DataFrame:
 
 
 def preprocess_movies(raw: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Return a cleaned catalog with a combined text feature column."""
+    """Return a cleaned catalog ready for feature building."""
     df = load_raw_movies() if raw is None else raw.copy()
 
     text_cols = ["overview", "tagline", "title", "release_date"]
@@ -152,9 +122,7 @@ def preprocess_movies(raw: pd.DataFrame | None = None) -> pd.DataFrame:
         pd.to_datetime(df["release_date"], errors="coerce").dt.year.astype("Int64")
     )
     df["year_display"] = df["year"].apply(lambda value: str(int(value)) if pd.notna(value) else "Unknown")
-    df["soup"] = df.apply(build_soup, axis=1)
-    df = df[df["title"].str.strip().ne("")].copy()
-    df = df[df["soup"].str.strip().ne("")].reset_index(drop=True)
+    df = df[df["title"].str.strip().ne("")].reset_index(drop=True)
     return df
 
 

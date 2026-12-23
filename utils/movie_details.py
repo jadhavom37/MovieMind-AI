@@ -44,7 +44,3 @@ def format_runtime(minutes: int) -> str:
     if hours:
         return f"{hours}h"
     return f"{mins}m"
-
-
-def similarity_percent(score: float) -> str:
-    return f"{max(0.0, min(score, 1.0)) * 100:.1f}%"

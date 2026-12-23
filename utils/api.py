@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
-from functools import lru_cache
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 
 import requests
 from dotenv import load_dotenv
@@ -12,65 +14,85 @@ load_dotenv()
 
 TMDB_API_BASE = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
-PLACEHOLDER_POSTER = (
-    "https://placehold.co/500x750/14141f/c9b6ff/png?text=MovieMind%20AI"
-)
-PLACEHOLDER_BACKDROP = (
-    "https://placehold.co/1280x720/0b0b12/7c5cff/png?text=MovieMind%20AI"
-)
+PLACEHOLDER_POSTER = "https://placehold.co/500x750/14141f/c9b6ff/png?text=MovieMind%20AI"
+PLACEHOLDER_BACKDROP = "https://placehold.co/1280x720/0b0b12/7c5cff/png?text=MovieMind%20AI"
 REQUEST_TIMEOUT = 6
+RETRY_AFTER = 60  # seconds before a failed lookup is tried again
+EXAMPLE_KEY = "your_tmdb_api_key_here"
+
+_cache: dict[int, tuple[float, dict]] = {}  # id -> (expires at, payload)
+_lock = Lock()
 
 
 def get_tmdb_api_key() -> str | None:
     key = os.getenv("TMDB_API_KEY", "").strip()
-    return key or None
+    return key if key and key != EXAMPLE_KEY else None
 
 
 def api_is_configured() -> bool:
     return get_tmdb_api_key() is not None
 
 
-@lru_cache(maxsize=512)
-def fetch_tmdb_movie(tmdb_id: int) -> dict:
-    """Return TMDB movie payload or an empty dict on any failure."""
-    api_key = get_tmdb_api_key()
-    if not api_key or not tmdb_id:
-        return {}
+def _request_movie(tmdb_id: int, api_key: str) -> dict | None:
+    """The payload, {} if TMDB has no such movie, or None on a temporary failure."""
     try:
         response = requests.get(
-            f"{TMDB_API_BASE}/movie/{int(tmdb_id)}",
+            f"{TMDB_API_BASE}/movie/{tmdb_id}",
             params={"api_key": api_key, "language": "en-US"},
             timeout=REQUEST_TIMEOUT,
         )
-        if response.status_code != 200:
+        if response.status_code == 404:
             return {}
+        if response.status_code != 200:
+            return None
         data = response.json()
-        return data if isinstance(data, dict) else {}
-    except (requests.RequestException, ValueError, TypeError):
+        return data if isinstance(data, dict) else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
+def fetch_tmdb_movie(tmdb_id: int) -> dict:
+    """Return the TMDB payload or an empty dict. Failures are retried after a minute."""
+    api_key = get_tmdb_api_key()
+    if not api_key or not tmdb_id:
         return {}
+    tmdb_id = int(tmdb_id)
+    with _lock:
+        expires, payload = _cache.get(tmdb_id, (0.0, {}))
+    if time.monotonic() < expires:
+        return payload
+    data = _request_movie(tmdb_id, api_key)
+    expires = time.monotonic() + RETRY_AFTER if data is None else float("inf")
+    with _lock:
+        _cache[tmdb_id] = (expires, data or {})
+    return data or {}
 
 
-def _image_url(path: str | None, size: str, placeholder: str) -> str:
-    if not path:
-        return placeholder
-    return f"{TMDB_IMAGE_BASE}/{size}{path}"
+def prefetch_images(tmdb_ids: list[int]) -> None:
+    """Warm the cache for a whole grid at once instead of one poster at a time."""
+    if api_is_configured() and tmdb_ids:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(fetch_tmdb_movie, tmdb_ids))
 
 
-def get_poster_url(tmdb_id: int, size: str = "w500") -> str:
-    data = fetch_tmdb_movie(int(tmdb_id))
-    return _image_url(data.get("poster_path"), size, PLACEHOLDER_POSTER)
+def _image_url(path: str | None, size: str, placeholder: str | None) -> str | None:
+    return f"{TMDB_IMAGE_BASE}/{size}{path}" if path else placeholder
 
 
-def get_backdrop_url(tmdb_id: int, size: str = "w1280") -> str:
-    data = fetch_tmdb_movie(int(tmdb_id))
-    return _image_url(data.get("backdrop_path"), size, PLACEHOLDER_BACKDROP)
+def get_image_urls(tmdb_id: int) -> dict[str, str | None]:
+    """Real image URLs only; None where TMDB has nothing."""
+    data = fetch_tmdb_movie(tmdb_id)
+    return {
+        "poster": _image_url(data.get("poster_path"), "w500", None),
+        "backdrop": _image_url(data.get("backdrop_path"), "w1280", None),
+    }
 
 
 def get_images(tmdb_id: int) -> dict[str, str]:
-    data = fetch_tmdb_movie(int(tmdb_id))
+    """Image URLs with placeholders, for the Streamlit app."""
+    urls = get_image_urls(tmdb_id)
     return {
-        "poster": _image_url(data.get("poster_path"), "w500", PLACEHOLDER_POSTER),
-        "backdrop": _image_url(data.get("backdrop_path"), "w1280", PLACEHOLDER_BACKDROP),
-        "tagline": str(data.get("tagline") or ""),
-        "homepage": str(data.get("homepage") or ""),
+        "poster": urls["poster"] or PLACEHOLDER_POSTER,
+        "backdrop": urls["backdrop"] or PLACEHOLDER_BACKDROP,
+        "tagline": str(fetch_tmdb_movie(tmdb_id).get("tagline") or ""),
     }

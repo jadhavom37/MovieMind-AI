@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MovieMind AI</title>
+<meta name="description" content="A new movie of the day, a map of similar films, and recommendations that learn your taste.">
+<meta name="theme-color" content="#0f0c24">
+<link rel="icon" href="/static/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Figtree:wght@400;600&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="/"><img src="/static/icon.png" alt="" width="46" height="38">MovieMind</a>
+  <nav aria-label="Main">
+    <a href="/">Today</a>
+    <a href="/guess">Guess</a>
+    <a href="/battle">Battle</a>
+    <a href="/galaxy">Galaxy</a>
+    <a href="/browse">Browse</a>
+    <a href="/for-you">For you</a>
+    <a href="/saved">Saved</a>
+  </nav>
+  <div class="tools">
+    <button class="ghost" id="surprise" type="button">Surprise me</button>
+    <button class="ghost" id="open-search" type="button" aria-keyshortcuts="/">Search <kbd>/</kbd></button>
+  </div>
+</header>
+<main id="main" tabindex="-1"><p class="loading">Loading the catalog…</p></main>
+<footer>
+  <p>Posters are drawn by MovieMind unless a TMDB key is set. Your likes and watchlist stay in this browser.</p>
+  <p>This product uses the TMDB API but is not endorsed or certified by TMDB. Catalog: TMDB 5000 dataset, films up to 2017.</p>
+</footer>
+<dialog id="search" aria-label="Search movies">
+  <form method="dialog" role="search">
+    <input id="query" type="search" placeholder="Title, director or actor" aria-label="Title, director or actor" autocomplete="off" maxlength="100">
+    <button class="ghost" type="submit" value="close">Close</button>
+  </form>
+  <div id="results" aria-live="polite"></div>
+</dialog>
+<div id="toast" role="status"></div>
+</body>
+</html>

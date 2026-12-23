@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 import streamlit as st
 
 from model.preprocess import DatasetNotFoundError, GENRE_OPTIONS
-from model.recommender import MovieRecommender, Recommendation, load_recommender
-from utils.api import api_is_configured
-from utils.movie_details import format_runtime, movie_to_dict, similarity_percent
+from model.recommender import MovieRecommender, load_recommender
+from utils.api import api_is_configured, prefetch_images
+from utils.movie_details import format_runtime, movie_to_dict
 
 ROOT = Path(__file__).resolve().parent
 LOGO_PNG = ROOT / "assets" / "logo.png"
@@ -51,7 +52,7 @@ def inject_theme() -> None:
                 font-size: 1.05rem;
                 margin-bottom: 1.4rem;
             }
-            .movie-card {
+            [class*="st-key-card_"] {
                 background: #141422;
                 border: 1px solid rgba(124, 92, 255, 0.18);
                 border-radius: 16px;
@@ -59,12 +60,12 @@ def inject_theme() -> None:
                 height: 100%;
                 transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
             }
-            .movie-card:hover {
+            [class*="st-key-card_"]:hover {
                 transform: translateY(-4px);
                 border-color: rgba(201, 182, 255, 0.6);
                 box-shadow: 0 12px 28px rgba(124, 92, 255, 0.18);
             }
-            .movie-card img, .stImage img {
+            .stImage img {
                 border-radius: 12px;
             }
             .pill {
@@ -117,6 +118,10 @@ def get_engine() -> MovieRecommender:
     return load_recommender()
 
 
+def sync_page() -> None:
+    st.session_state.page = st.session_state.nav
+
+
 def go_to_movie(movie_id: int) -> None:
     st.session_state.selected_id = int(movie_id)
     st.session_state.page = "Movie Details"
@@ -140,78 +145,71 @@ def render_logo() -> None:
     cols = st.columns([1, 5])
     with cols[0]:
         if LOGO_PATH.exists():
-            st.image(str(LOGO_PATH), use_container_width=True)
+            st.image(str(LOGO_PATH), width="stretch")
         else:
             st.markdown("### 🎬")
     with cols[1]:
         st.markdown('<div class="hero-title">MovieMind AI</div>', unsafe_allow_html=True)
         st.markdown(
-            '<div class="hero-sub">Content-based movie recommendations powered by TF-IDF and cosine similarity.</div>',
+            '<div class="hero-sub">Movie recommendations based on plot, themes, genre, cast and director.</div>',
             unsafe_allow_html=True,
         )
 
 
-def movie_card(engine: MovieRecommender, row, key_prefix: str, similarity: float | None = None) -> None:
+def movie_card(engine: MovieRecommender, row, key_prefix: str, reason: str | None = None) -> None:
     details = movie_to_dict(row, include_images=True)
     movie_id = details["movie_id"]
-    with st.container():
-        st.markdown('<div class="movie-card">', unsafe_allow_html=True)
-        st.image(details["poster"], use_container_width=True)
+    with st.container(key=f"card_{key_prefix}_{movie_id}"):
+        st.image(details["poster"], width="stretch")
         st.markdown(f"**{details['title']}**")
         meta = f"{details['year']} · ⭐ {details['rating']:.1f}"
-        if similarity is not None:
-            meta += f" · {similarity_percent(similarity)} match"
         st.caption(meta)
+        if reason:
+            st.caption(reason)
         st.caption(details["genres"])
-        if st.button("View details", key=f"{key_prefix}_view_{movie_id}", use_container_width=True):
+        if st.button("View details", key=f"{key_prefix}_view_{movie_id}", width="stretch"):
             go_to_movie(movie_id)
             st.rerun()
         action_cols = st.columns(2)
         with action_cols[0]:
             fav_label = "★ Saved" if in_list("favorites", movie_id) else "☆ Favorite"
-            if st.button(fav_label, key=f"{key_prefix}_fav_{movie_id}", use_container_width=True):
+            if st.button(fav_label, key=f"{key_prefix}_fav_{movie_id}", width="stretch"):
                 toggle_list("favorites", movie_id)
                 st.rerun()
         with action_cols[1]:
             watch_label = "In list" if in_list("watchlist", movie_id) else "+ Watch"
-            if st.button(watch_label, key=f"{key_prefix}_watch_{movie_id}", use_container_width=True):
+            if st.button(watch_label, key=f"{key_prefix}_watch_{movie_id}", width="stretch"):
                 toggle_list("watchlist", movie_id)
                 st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
 
 
-def render_grid(engine: MovieRecommender, rows, key_prefix: str, similarities: list[float] | None = None) -> None:
+def render_grid(engine: MovieRecommender, rows, key_prefix: str, reasons: list[str] | None = None) -> None:
     rows = list(rows)
     if not rows:
         st.info("No movies to display.")
         return
+    prefetch_images([int(row["movie_id"]) for row in rows])
     for start in range(0, len(rows), 5):
         chunk = rows[start : start + 5]
         cols = st.columns(5)
         for offset, row in enumerate(chunk):
-            similarity = None
-            if similarities is not None:
-                similarity = similarities[start + offset]
+            reason = reasons[start + offset] if reasons else None
             with cols[offset]:
-                movie_card(engine, row, f"{key_prefix}_{start}", similarity)
+                movie_card(engine, row, f"{key_prefix}_{start}", reason)
 
 
 def sidebar(engine: MovieRecommender) -> None:
     with st.sidebar:
         if LOGO_PATH.exists():
-            st.image(str(LOGO_PATH), use_container_width=True)
+            st.image(str(LOGO_PATH), width="stretch")
         st.markdown("## MovieMind AI")
         st.caption("Discover films that feel alike — plot, genre, cast, and director.")
-        page = st.radio("Navigate", PAGES, index=PAGES.index(st.session_state.page))
-        st.session_state.page = page
+        # Copy the page into the widget's key before it is drawn, so buttons elsewhere can navigate.
+        st.session_state.nav = st.session_state.page
+        st.radio("Navigate", PAGES, key="nav", on_change=sync_page)
         st.divider()
-        st.session_state.genre_filter = st.selectbox(
-            "Genre filter",
-            ["All", *GENRE_OPTIONS],
-            index=(["All", *GENRE_OPTIONS].index(st.session_state.genre_filter)
-                   if st.session_state.genre_filter in ["All", *GENRE_OPTIONS] else 0),
-        )
-        st.session_state.top_n = st.slider("Recommendations", min_value=5, max_value=10, value=int(st.session_state.top_n))
+        st.selectbox("Genre filter", ["All", *GENRE_OPTIONS], key="genre_filter")
+        st.slider("Recommendations", min_value=5, max_value=10, key="top_n")
         st.divider()
         st.caption(f"Catalog size: {len(engine.movies):,} movies")
         if api_is_configured():
@@ -233,9 +231,9 @@ def page_home(engine: MovieRecommender) -> None:
                 label_visibility="collapsed",
             )
         with search_cols[1]:
-            search_clicked = st.form_submit_button("Search", use_container_width=True)
+            search_clicked = st.form_submit_button("Search", width="stretch")
         with search_cols[2]:
-            surprise = st.form_submit_button("Surprise me", use_container_width=True)
+            surprise = st.form_submit_button("Surprise me", width="stretch")
 
     if surprise:
         pick = engine.random_movie(None if st.session_state.genre_filter == "All" else st.session_state.genre_filter)
@@ -265,9 +263,7 @@ def page_search(engine: MovieRecommender, preset_query: str | None = None) -> No
     if not query.strip():
         st.info("Start typing a movie title to see matches.")
         return
-    results = engine.search_titles(query, limit=30)
-    if st.session_state.genre_filter != "All":
-        results = engine.filter_by_genre(results, st.session_state.genre_filter)
+    results = engine.search_titles(query, limit=30, genre=st.session_state.genre_filter)
     if results.empty:
         st.warning(f'No movies matched "{query}". Check the spelling or try a shorter phrase.')
         return
@@ -296,7 +292,7 @@ def page_details(engine: MovieRecommender) -> None:
     details = movie_to_dict(movie)
     left, right = st.columns([1.1, 2])
     with left:
-        st.image(details["poster"], use_container_width=True)
+        st.image(details["poster"], width="stretch")
     with right:
         st.markdown(f"# {details['title']}")
         st.markdown(
@@ -315,19 +311,19 @@ def page_details(engine: MovieRecommender) -> None:
         b1, b2, b3 = st.columns(3)
         with b1:
             fav_label = "Remove favorite" if in_list("favorites", details["movie_id"]) else "Add to favorites"
-            if st.button(fav_label, use_container_width=True):
+            if st.button(fav_label, width="stretch"):
                 toggle_list("favorites", details["movie_id"])
                 st.rerun()
         with b2:
             watch_label = "Remove from watchlist" if in_list("watchlist", details["movie_id"]) else "Add to watchlist"
-            if st.button(watch_label, use_container_width=True):
+            if st.button(watch_label, width="stretch"):
                 toggle_list("watchlist", details["movie_id"])
                 st.rerun()
         with b3:
-            if st.button("Random similar pick", use_container_width=True):
+            if st.button("Random similar pick", width="stretch"):
                 _, recs, _ = engine.recommend(movie_id=details["movie_id"], top_n=10)
                 if recs:
-                    go_to_movie(recs[0].movie_id)
+                    go_to_movie(random.choice(recs).movie_id)
                     st.rerun()
 
     st.markdown("### Because you picked this title")
@@ -341,13 +337,13 @@ def page_details(engine: MovieRecommender) -> None:
         st.warning(error)
         return
     rows = []
-    scores = []
+    reasons = []
     for rec in recs:
         row = engine.get_movie_by_id(rec.movie_id)
         if row is not None:
             rows.append(row)
-            scores.append(rec.similarity)
-    render_grid(engine, rows, "recs", scores)
+            reasons.append(rec.reasons[0])
+    render_grid(engine, rows, "recs", reasons)
 
 
 def page_saved(engine: MovieRecommender, list_key: str, heading: str, empty_message: str) -> None:
