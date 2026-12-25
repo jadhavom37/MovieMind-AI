@@ -3,18 +3,20 @@
 import threading
 import time
 import unittest
+from unittest import mock
 
 import requests
 import uvicorn
 
 from model.recommender import load_recommender
+from security import MAX_BODY, RateLimiter, client_address, rate_key
 from server import create_app
 
 
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        config = uvicorn.Config(create_app(load_recommender()), host="127.0.0.1", port=0, log_level="warning")
+        config = uvicorn.Config(create_app(load_recommender()), host="127.0.0.1", port=0, log_level="warning", server_header=False)
         cls.server = uvicorn.Server(config)
         cls.thread = threading.Thread(target=cls.server.run, daemon=True)
         cls.thread.start()
@@ -104,9 +106,57 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(len(films), self.get("/api/meta")["count"])
         self.assertTrue(all(len(film) == 8 for film in films))
 
+    def test_wall_matches_its_thumbnail_sheet(self):
+        wall = self.get("/api/wall")
+        self.assertEqual(len(wall["films"]), wall["columns"] * wall["rows"])
+
+    def test_responses_are_protected(self):
+        for path in ("/", "/api/meta", "/api/nope", "/static/app.js", "/healthz"):
+            headers = requests.get(self.base + path, timeout=10).headers
+            self.assertIn("script-src 'self';", headers["Content-Security-Policy"])
+            self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+            self.assertNotIn("Server", headers)
+        for path in ("/static/../server.py", "/static/%2e%2e/.env", "/static/..%5c.env"):
+            self.assertNotIn("TMDB_API_KEY", requests.get(self.base + path, timeout=10).text)
+
+    def test_hostile_input_is_handled(self):
+        self.assertEqual(requests.get(self.base + "/api/movies/" + "9" * 5000, timeout=10).status_code, 404)
+        response = requests.post(self.base + "/api/for-you", data="[" * 30000, timeout=10)
+        self.assertEqual(response.status_code, 400)
+
+    def test_crashes_stay_private_and_protected(self):
+        with mock.patch("server.get_image_urls", side_effect=RuntimeError("secret detail")), self.assertLogs("moviemind"):
+            response = requests.get(self.base + "/api/movies/157336/images", timeout=10)
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("secret", response.text)
+        self.assertIn("Content-Security-Policy", response.headers)
+
+    def test_large_bodies_are_refused(self):
+        response = requests.post(self.base + "/api/for-you", data=b"x" * (MAX_BODY + 1), timeout=10)
+        self.assertEqual(response.status_code, 413)
+
     def test_pages_and_static_files(self):
         for path in ("/", "/movie/157336", "/static/app.js", "/static/style.css"):
             self.assertEqual(requests.get(self.base + path, timeout=10).status_code, 200, path)
+
+
+class LimitTest(unittest.TestCase):
+    def test_rate_limit_is_per_visitor(self):
+        limiter = RateLimiter(per_second=0.001, burst=3, remember=2)
+        self.assertEqual([limiter.allow("a") for _ in range(4)], [True, True, True, False])
+        self.assertTrue(limiter.allow("b"))
+        limiter.allow("c")
+        self.assertEqual(len(limiter.buckets), 2)
+
+    def test_ipv6_network_counts_as_one_visitor(self):
+        self.assertEqual(rate_key("2001:db8:1:2:a::1"), rate_key("2001:db8:1:2:b::9"))
+        self.assertNotEqual(rate_key("2001:db8:1:2::1"), rate_key("2001:db8:1:3::1"))
+        self.assertEqual(rate_key("1.2.3.4"), "1.2.3.4")
+
+    def test_forged_addresses_are_ignored(self):
+        scope = {"client": ("10.0.0.1", 1), "headers": [(b"x-forwarded-for", b"6.6.6.6, 1.2.3.4")]}
+        self.assertEqual(client_address(scope, 0), "10.0.0.1")
+        self.assertEqual(client_address(scope, 1), "1.2.3.4")
 
 
 if __name__ == "__main__":

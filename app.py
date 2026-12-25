@@ -9,7 +9,7 @@ import streamlit as st
 
 from model.preprocess import DatasetNotFoundError, GENRE_OPTIONS
 from model.recommender import MovieRecommender, load_recommender
-from utils.api import api_is_configured, prefetch_images
+from utils.api import images_available, prefetch_images
 from utils.movie_details import format_runtime, movie_to_dict
 
 ROOT = Path(__file__).resolve().parent
@@ -212,7 +212,7 @@ def sidebar(engine: MovieRecommender) -> None:
         st.slider("Recommendations", min_value=5, max_value=10, key="top_n")
         st.divider()
         st.caption(f"Catalog size: {len(engine.movies):,} movies")
-        if api_is_configured():
+        if images_available():
             st.success("TMDB posters enabled")
         else:
             st.warning("No TMDB API key — placeholders will be used. Set TMDB_API_KEY in a .env file.")

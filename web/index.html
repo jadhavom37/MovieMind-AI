@@ -14,6 +14,8 @@
 <script type="module" src="/static/app.js"></script>
 </head>
 <body>
+<canvas id="room" aria-hidden="true"></canvas>
+<div id="veil" aria-hidden="true"></div>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <a class="brand" href="/"><img src="/static/icon.png" alt="" width="46" height="38">MovieMind</a>
@@ -22,6 +24,7 @@
     <a href="/guess">Guess</a>
     <a href="/battle">Battle</a>
     <a href="/galaxy">Galaxy</a>
+    <a href="/wall">Wall</a>
     <a href="/browse">Browse</a>
     <a href="/for-you">For you</a>
     <a href="/saved">Saved</a>
@@ -33,7 +36,8 @@
 </header>
 <main id="main" tabindex="-1"><p class="loading">Loading the catalog…</p></main>
 <footer>
-  <p>Posters are drawn by MovieMind unless a TMDB key is set. Your likes and watchlist stay in this browser.</p>
+  <button class="ghost" id="room-toggle" type="button" aria-pressed="true">Turn off the fireplace room</button>
+  <p>Your likes and watchlist stay in this browser.</p>
   <p>This product uses the TMDB API but is not endorsed or certified by TMDB. Catalog: TMDB 5000 dataset, films up to 2017.</p>
 </footer>
 <dialog id="search" aria-label="Search movies">

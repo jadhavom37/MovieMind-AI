@@ -11,3 +11,4 @@ __pycache__/
 data/*.csv
 !data/.gitkeep
 assets/logo.jpg
+renders/

@@ -3,6 +3,8 @@ import { battle } from "./battle.js";
 import { galaxy } from "./galaxy.js";
 import { guess } from "./guess.js";
 import { filmMap } from "./map.js";
+import { startRoom } from "./room.js";
+import { wall } from "./wall.js";
 import * as store from "./store.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -95,6 +97,86 @@ function tilt(el) {
   el.addEventListener("pointerleave", () => { el.style.setProperty("--ry", "0deg"); el.style.setProperty("--rx", "0deg"); });
 }
 
+/* ---------- The fireplace room behind every page ---------- */
+
+const room = startRoom($("#room"), { reduced: () => motion.matches });
+let roomOn = Boolean(room) && store.load("room", true);
+let channels = [], channel = -1, tvRun = 0;
+const roomPage = () => !["/galaxy", "/wall"].includes(location.pathname);
+function setRoom() {
+  document.body.classList.toggle("no-room", !roomOn);
+  room?.run(roomOn && roomPage());
+  dim();
+  const button = $("#room-toggle");
+  button.hidden = !room;
+  button.setAttribute("aria-pressed", roomOn);
+  button.textContent = roomOn ? "Turn off the fireplace room" : "Turn on the fireplace room";
+}
+/* The room is bright at the top of the home page and dimmed behind everything you read. */
+function dim() {
+  const home = location.pathname === "/";
+  $("#veil").style.opacity = home ? Math.min(0.84, scrollY / innerHeight * 1.5) : 0.84;
+}
+function tvCard(text) {
+  const card = document.createElement("canvas");
+  card.width = 640; card.height = 360;
+  const pen = card.getContext("2d");
+  const wash = pen.createLinearGradient(0, 0, 640, 360);
+  wash.addColorStop(0, "#3b2a8c"); wash.addColorStop(1, "#a3436b");
+  pen.fillStyle = wash; pen.fillRect(0, 0, 640, 360);
+  pen.fillStyle = "#fff"; pen.textAlign = "center"; pen.textBaseline = "middle";
+  pen.font = '900 60px "Big Shoulders Display", Impact, sans-serif';
+  pen.fillText(text, 320, 180, 580);
+  return card;
+}
+async function tune(movie) {
+  if (!room || !roomOn) return;
+  const mine = ++tvRun;
+  const urls = await picture(movie.id).catch(() => ({}));
+  if (mine !== tvRun) return;
+  if (!urls.backdrop) { room.show(tvCard(movie.title)); return; }
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.onload = () => mine === tvRun && room.show(img);
+  img.onerror = () => mine === tvRun && room.show(tvCard(movie.title));
+  img.src = urls.backdrop.replace("/w1280/", "/w780/");
+}
+function nextChannel() {
+  if (!channels.length) return;
+  channel = (channel + 1) % channels.length;
+  tune(channels[channel]);
+  const label = $("#on-tv");
+  if (label) { label.href = `/movie/${channels[channel].id}`; label.textContent = `On TV: ${channels[channel].title}`; }
+}
+const roomActions = {
+  tv: nextChannel,
+  fire: () => { room.stoke(); toast("You stoked the fire"); },
+  lights: () => toast(room.toggleLights() ? "Lights on" : "Lights off"),
+};
+const bare = (e) => roomOn && location.pathname === "/" && scrollY < innerHeight * 0.5 && e.target.closest?.("main") && !e.target.closest("a, button, input, .today-text > *");
+/* The film-leader countdown, played on the TV on the first visit of the day. */
+function leader(day, then) {
+  if (store.load("leader", "") === day || motion.matches || !roomOn) { then(); return; }
+  store.keep("leader", day);
+  const card = document.createElement("canvas");
+  card.width = 640; card.height = 360;
+  const pen = card.getContext("2d"), begin = performance.now();
+  tvRun++;
+  const timer = setInterval(() => {
+    const t = (performance.now() - begin) / 650;
+    if (t >= 3) { clearInterval(timer); then(); return; }
+    pen.fillStyle = "#d9d2c0"; pen.fillRect(0, 0, 640, 360);
+    pen.fillStyle = "rgb(34 28 20 / .3)"; pen.beginPath(); pen.moveTo(320, 180); pen.arc(320, 180, 400, -Math.PI / 2, -Math.PI / 2 + (t % 1) * Math.PI * 2); pen.fill();
+    pen.strokeStyle = "#221c14"; pen.lineWidth = 3;
+    for (const r of [120, 138]) { pen.beginPath(); pen.arc(320, 180, r, 0, 7); pen.stroke(); }
+    pen.beginPath(); pen.moveTo(0, 180); pen.lineTo(640, 180); pen.moveTo(320, 0); pen.lineTo(320, 360); pen.stroke();
+    pen.fillStyle = "#221c14"; pen.font = '900 210px "Big Shoulders Display", Impact, sans-serif'; pen.textAlign = "center"; pen.textBaseline = "middle";
+    pen.fillText(3 - Math.floor(t), 320, 192);
+    room.show(card);
+  }, 60);
+  cleanup.push(() => clearInterval(timer));
+}
+
 /* Loads a film's neighbours into a map, with one filter chip per genre. */
 async function mapSection(root, movie, alive, onData = () => {}) {
   let stop = () => {};
@@ -129,7 +211,6 @@ async function home() {
     title: "Movie of the day",
     html: `
     <section class="today" style="--ground:${ground};--light:${light}">
-      <div class="beam" aria-hidden="true"></div>
       <div class="today-text">
         <p class="kicker">Movie of the day, ${esc(long)}</p>
         <h1 class="${m.title.length > 24 ? "long" : ""}">${esc(m.title)}</h1>
@@ -139,7 +220,8 @@ async function home() {
         <div class="actions"><a class="solid" href="/movie/${m.id}">See the film</a>${toggle("watch", m, true)}${toggle("liked", m, true)}</div>
         <p class="next">Next film in <time id="countdown">--:--:--</time></p>
       </div>
-      <a class="screen" href="/movie/${m.id}" aria-label="${esc(m.title)}">${poster(m, "big")}</a>
+      <div class="screen">${poster(m, "big")}</div>
+      <div class="remote" role="group" aria-label="Fireplace room"><a class="ghost" id="on-tv" href="/movie/${m.id}">On TV: ${esc(m.title)}</a><button type="button" class="ghost" data-room="tv">Change channel</button><button type="button" class="ghost" data-room="fire">Stoke the fire</button><button type="button" class="ghost" data-room="lights">Lights</button></div>
     </section>
     <section class="band strip-band"><h2>Earlier this week</h2>
       <div class="strip" tabindex="0" role="group" aria-label="Earlier movies of the day">${today.previous.map((p) => `<a href="/movie/${p.id}">${poster(p)}<b>${esc(parseDate(p.date).toLocaleDateString(undefined, { weekday: "long" }))}</b><span>${esc(p.title)}</span></a>`).join("")}</div>
@@ -148,15 +230,15 @@ async function home() {
     <section class="band play"><h2>Play</h2><div class="doors">
       <a href="/guess" class="door guess-door"><b>Guess the movie</b><span>Six tries, one blurred poster, a new puzzle every day.</span></a>
       <a href="/battle" class="door battle-door"><b>Movie battle</b><span>Pick the better film and build your own top 10.</span></a>
-      <a href="/galaxy" class="door galaxy-door"><b>Movie galaxy</b><span>Fly through ${meta.count.toLocaleString()} films in 3D.</span></a></div></section>
+      <a href="/galaxy" class="door galaxy-door"><b>Movie galaxy</b><span>Fly through ${meta.count.toLocaleString()} films in 3D.</span></a>
+      <a href="/wall" class="door wall-door"><b>Poster wall</b><span>Nothing to watch? Look at everything at once.</span></a></div></section>
     <section class="band" id="reel"><div class="head"><h2>Popular films</h2><a href="/browse">Browse all ${meta.count.toLocaleString()}</a></div>
       ${chips("Genre", [["", "All"], ...["Action", "Adventure", "Animation", "Comedy", "Drama", "Horror", "Romance", "Science Fiction", "Thriller"].map((g) => [g, g])])}
       <div class="reel">${grid(popular.movies.slice(0, 12))}</div></section>
     <section class="band invite"><div><h2>${store.list("liked").length ? "Your picks are ready" : "Teach it your taste"}</h2><p>Swipe through a few films you know. Every like changes what comes next.</p></div><a class="solid" href="/for-you">${store.list("liked").length ? "See your picks" : "Start swiping"}</a></section>`,
     ready(alive) {
-      const screen = $(".screen");
-      tilt(screen);
-      leader(screen, day);
+      channels = [m, ...popular.movies.slice(0, 20)]; channel = 0;
+      leader(day, () => tune(m));
       const clock = $("#countdown");
       const tick = () => {
         const now = new Date();
@@ -180,24 +262,6 @@ async function home() {
       });
     },
   };
-}
-
-/* A film-leader countdown before the day's poster, once per day. */
-function leader(screen, day) {
-  let last = null;
-  try { last = localStorage.getItem("moviemind-leader"); localStorage.setItem("moviemind-leader", day); } catch { /* Fine without it. */ }
-  if (motion.matches || last === day) return;
-  const el = document.createElement("div");
-  el.className = "leader";
-  el.setAttribute("aria-hidden", "true");
-  el.innerHTML = '<svg viewBox="0 0 200 300"><path d="M0 150H200M100 0V300"/><circle cx="100" cy="150" r="76"/><circle cx="100" cy="150" r="66"/><circle class="sweep" cx="100" cy="150" r="33" pathLength="100"/></svg><b>3</b>';
-  screen.append(el);
-  let n = 3;
-  const timer = setInterval(() => {
-    if (--n) $("b", el).textContent = n;
-    else { clearInterval(timer); el.classList.add("done"); setTimeout(() => el.remove(), 500); }
-  }, 650);
-  cleanup.push(() => clearInterval(timer));
 }
 
 async function film(id) {
@@ -402,7 +466,7 @@ async function saved() {
 
 /* What the game and galaxy pages need from this file. */
 const kit = {
-  api, toast, hydrate, localDate, dialogOpen: () => dialog.open,
+  api, toast, hydrate, localDate, toggle, facts, dialogOpen: () => dialog.open,
   reduced: () => motion.matches,
   go: (...args) => go(...args),
   onLeave: (fn) => cleanup.push(fn),
@@ -419,6 +483,7 @@ function route() {
   if (pathname === "/guess") return guess(kit);
   if (pathname === "/battle") return battle(kit);
   if (pathname === "/galaxy") return galaxy(kit);
+  if (pathname === "/wall") return wall(kit);
   return Promise.reject(new Error("There is no page at this address."));
 }
 
@@ -450,6 +515,7 @@ async function render(animate = true, { source = null, y = 0, focus = false } = 
     const menu = $(".top nav"), here = $("[aria-current]", menu);
     if (here) menu.scrollLeft = here.offsetLeft - (menu.clientWidth - here.offsetWidth) / 2;
     scrollTo({ top: y, behavior: "instant" });
+    setRoom();
     if (focus) main.focus({ preventScroll: true });
     hydrate(main);
     view.ready?.(alive);
@@ -477,11 +543,20 @@ function go(url, source = null, { replace = false, keep = false } = {}) {
 history.scrollRestoration = "manual";
 addEventListener("popstate", (e) => { clearTimeout(scrollTimer); dialog.close(); render(true, { y: e.state?.y || 0 }); });
 addEventListener("scroll", () => {
+  dim();
   clearTimeout(scrollTimer);
   scrollTimer = setTimeout(() => history.replaceState({ y: scrollY }, ""), 200);
 }, { passive: true });
 
+document.addEventListener("visibilitychange", () => room?.run(roomOn && roomPage()));
+motion.addEventListener("change", setRoom);
+$("#room-toggle").addEventListener("click", () => { roomOn = !roomOn; store.keep("room", roomOn); setRoom(); if (roomOn && channels[channel]) tune(channels[channel]); });
+document.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") document.body.style.cursor = bare(e) && room.hit(e.clientX, e.clientY) ? "pointer" : ""; }, { passive: true });
+
 document.addEventListener("click", (e) => {
+  const control = e.target.closest("[data-room]");
+  if (control) { if (roomOn) roomActions[control.dataset.room](); else toast("Turn the fireplace room on at the bottom of the page"); return; }
+  if (bare(e)) roomActions[room.hit(e.clientX, e.clientY)]?.();
   const button = e.target.closest("[data-toggle]");
   if (button) {
     const { toggle: list, title } = button.dataset;

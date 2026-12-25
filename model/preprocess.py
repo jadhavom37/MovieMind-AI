@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import gzip
 import json
 from pathlib import Path
 
@@ -12,6 +13,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
 MOVIES_CSV = DATA_DIR / "tmdb_5000_movies.csv"
 CREDITS_CSV = DATA_DIR / "tmdb_5000_credits.csv"
+CATALOG_FILE = DATA_DIR / "catalog.json.gz"
 
 GENRE_OPTIONS = [
     "Action",
@@ -93,6 +95,16 @@ def load_raw_movies() -> pd.DataFrame:
     return merged
 
 
+def _add_display_columns(df: pd.DataFrame) -> pd.DataFrame:
+    df["genres_display"] = df["genres_list"].apply(lambda names: ", ".join(names) if names else "Unknown")
+    df["cast_display"] = df["cast_list"].apply(lambda names: ", ".join(names) if names else "Unknown")
+    df["year"] = (
+        pd.to_datetime(df["release_date"], errors="coerce").dt.year.astype("Int64")
+    )
+    df["year_display"] = df["year"].apply(lambda value: str(int(value)) if pd.notna(value) else "Unknown")
+    return df
+
+
 def preprocess_movies(raw: pd.DataFrame | None = None) -> pd.DataFrame:
     """Return a cleaned catalog ready for feature building."""
     df = load_raw_movies() if raw is None else raw.copy()
@@ -116,16 +128,29 @@ def preprocess_movies(raw: pd.DataFrame | None = None) -> pd.DataFrame:
     df["keywords_list"] = df.get("keywords", "").apply(_names_from_records)
     df["cast_list"] = df["cast"].apply(lambda value: _names_from_records(value, limit=5))
     df["director"] = df["crew"].apply(extract_director)
-    df["genres_display"] = df["genres_list"].apply(lambda names: ", ".join(names) if names else "Unknown")
-    df["cast_display"] = df["cast_list"].apply(lambda names: ", ".join(names) if names else "Unknown")
-    df["year"] = (
-        pd.to_datetime(df["release_date"], errors="coerce").dt.year.astype("Int64")
-    )
-    df["year_display"] = df["year"].apply(lambda value: str(int(value)) if pd.notna(value) else "Unknown")
     df = df[df["title"].str.strip().ne("")].reset_index(drop=True)
-    return df
+    return _add_display_columns(df)
+
+
+def _stored_columns(catalog: pd.DataFrame) -> pd.DataFrame:
+    columns = ["movie_id", "title", "overview", "tagline", "release_date", "vote_average", "vote_count",
+               "popularity", "runtime", "genres_list", "keywords_list", "cast_list", "director"]
+    return catalog[columns]
+
+
+def save_catalog(catalog: pd.DataFrame) -> None:
+    """Write the compact copy that deployments use in place of the 45 MB of CSV files."""
+    payload = _stored_columns(catalog).to_dict("list")
+    CATALOG_FILE.write_bytes(gzip.compress(json.dumps(payload, ensure_ascii=False).encode("utf-8"), 9, mtime=0))
 
 
 def get_movie_catalog() -> pd.DataFrame:
-    """Convenience wrapper used by the trainer and recommender."""
+    """The compact catalog, or one built from the Kaggle files when it is missing."""
+    if CATALOG_FILE.exists():
+        return _add_display_columns(pd.DataFrame(json.loads(gzip.decompress(CATALOG_FILE.read_bytes()))))
     return preprocess_movies()
+
+
+if __name__ == "__main__":
+    save_catalog(preprocess_movies())
+    print(f"Saved {CATALOG_FILE}")

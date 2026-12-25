@@ -1,0 +1,10 @@
+*
+!requirements.txt
+!server.py
+!security.py
+!model
+!utils
+!web
+!data/*.json
+!data/*.json.gz
+**/__pycache__

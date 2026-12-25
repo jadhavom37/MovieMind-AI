@@ -8,6 +8,8 @@ MovieMind AI is an animated movie discovery website. It picks a movie of the day
 
 ## Features
 
+- **Fireplace room:** a 3D winter room behind the site, with a TV over the fire. Move the mouse to look around, click the TV to change film, the fire to stoke it, or the tree for its lights. A button at the bottom of the page turns it off.
+- **Poster wall:** every film with a poster in one endless wall, with a lens that follows your pointer. Drag, zoom, filter by genre, or let it pick for you.
 - **Movie of the day:** one pick per calendar date, the same for everyone, with a film-leader countdown, a timer to the next film, and the past week's picks. No film repeats for two years.
 - **Film map:** similar films orbit the one you chose. Drag them around, or select one to see what connects them.
 - **For you:** swipe right or left on films you know, and picks update after every swipe.
@@ -20,6 +22,8 @@ MovieMind AI is an animated movie discovery website. It picks a movie of the day
 - Works on phones and with a keyboard, and turns animation off if your system asks for reduced motion.
 
 ## Screenshots
+
+![Poster wall](docs/screenshots/poster-wall.jpg)
 
 | Movie galaxy | Film map |
 | --- | --- |
@@ -57,25 +61,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-**3. Add the dataset**
-
-Download the [TMDB 5000 Movie Dataset](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata) from Kaggle and put these two files in `data/`:
-
-- `tmdb_5000_movies.csv`
-- `tmdb_5000_credits.csv`
-
-**4. Turn on real posters (optional)**
-
-Without a key, the site draws its own illustrated poster for every film. For real ones, create a free key in your [TMDB API settings](https://www.themoviedb.org/settings/api), then put the short **API Key** in a `.env` file:
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
-```
-
-`.env` is git-ignored. Never commit your key.
-
-**5. Start the site**
+**3. Start the site**
 
 ```powershell
 .\.venv\Scripts\python.exe server.py
@@ -87,19 +73,44 @@ Open http://localhost:8000. Press Ctrl+C in the terminal to stop.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TMDB_API_KEY` | none | Real posters and backdrops |
+| `TMDB_API_KEY` | none | Optional. Looks up images missing from `data/posters.json` |
 | `PORT` | `8000` | Port the site runs on |
 | `HOST` | `127.0.0.1` | Address to listen on. The default only accepts connections from your own computer |
+| `TRUSTED_PROXIES` | `0` | How many proxies stand in front of the site, so rate limits see the real visitor. Render needs `1` |
+| `HTTPS_ONLY` | off | Set to `1` on an HTTPS host to send the HSTS header |
 
-`TMDB_API_KEY` can go in `.env`. Set `PORT` and `HOST` in the terminal, for example `$env:PORT = "9000"`.
+`TMDB_API_KEY` can go in `.env`, which is git-ignored (copy `.env.example`). Never commit your key. Set `PORT` and `HOST` in the terminal, for example `$env:PORT = "9000"`.
 
 ### Streamlit version
 
 The original interface still works and uses the same engine:
 
 ```powershell
-.\.venv\Scripts\python.exe -m streamlit run app.py
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m streamlit run app.py --server.address localhost
 ```
+
+## Deploy
+
+The repository holds everything the site needs, so a host needs no dataset and no API key.
+
+**Render:** push to GitHub, then in Render choose **New > Blueprint** and pick this repository. `render.yaml` sets up the rest. Free services sleep when idle, so the first visit after a break is slow.
+
+**Any Docker host:**
+
+```powershell
+docker build -t moviemind .
+docker run -p 8000:8000 moviemind
+```
+
+It uses about 150 MB of memory. `/healthz` answers health checks.
+
+### Security
+
+- A strict Content Security Policy and other protective headers on every response
+- Rate limits per visitor and a 32 KB limit on request bodies
+- A container that runs as an ordinary user and holds no secrets
+- No accounts, cookies or database, so there is no visitor data to leak
 
 ## How recommendations work
 
@@ -149,6 +160,8 @@ All endpoints return JSON.
 | `GET /api/random?genre=Comedy` | A random film |
 | `GET /api/deck` | 40 well-known films to rate |
 | `GET /api/guess?date=2026-01-31&ids=27205,0` | Puzzle state after those guesses (0 is a skip) |
+| `GET /api/wall` | Films in the order they appear on the poster wall |
+| `GET /healthz` | `{"ok": true}` when the site is up |
 | `GET /api/galaxy` | Every film with its 3D position |
 | `POST /api/for-you` | Picks for `{"liked": [], "disliked": [], "exclude": []}` |
 
@@ -158,18 +171,35 @@ All endpoints return JSON.
 .\.venv\Scripts\python.exe -m unittest
 ```
 
-The tests need the dataset files but no API key.
+The tests need `requirements-dev.txt` but no API key. GitHub Actions runs them on every push.
 
 ### Rebuilding the galaxy
 
 After changing the catalog or the feature weights, rebuild the galaxy with `python -m model.galaxy`. It takes a few minutes.
+
+### Rebuilding the catalog and posters
+
+The site reads `data/catalog.json.gz`. To rebuild it, put `tmdb_5000_movies.csv` and `tmdb_5000_credits.csv` from the [TMDB 5000 Movie Dataset](https://www.kaggle.com/datasets/tmdb/tmdb-movie-metadata) in `data/` and run `python -m model.preprocess`. Then run `python -m model.posters` with `TMDB_API_KEY` set, to refresh the image paths and the poster wall.
+
+### Rebuilding the fireplace room
+
+The room and its flames were made in [Blender](https://www.blender.org/) 4. The site adds up one image per light source, so the fire, TV and tree lights stay live. To change it, edit the scripts in `art/`, then run:
+
+```powershell
+blender -b --python art/room.py -- renders/room
+blender -b --python art/exr_to_npy.py -- renders/room
+blender -b --python art/fire.py -- renders/fire
+python art/pack.py renders/room renders/fire
+```
 
 ## Project structure
 
 | Path | Purpose |
 | --- | --- |
 | `server.py` | Web server and JSON API |
-| `web/` | The website: `app.js` (pages), `map.js` (film map), `art.js` (drawn posters), `guess.js`, `battle.js`, `galaxy.js`, `store.js` (saved data) |
+| `security.py` | Headers, rate limits and request size limit |
+| `web/` | The website: `app.js` (pages), `room.js` (fireplace room), `wall.js` (poster wall), `map.js` (film map), `art.js` (drawn posters), `guess.js`, `battle.js`, `galaxy.js`, `store.js` (saved data) |
+| `art/` | Blender scripts for the fireplace room |
 | `model/preprocess.py` | Load, merge and clean the CSV files |
 | `model/train_model.py` | Build the weighted features |
 | `model/recommender.py` | Similar films, taste profiles and explanations |
@@ -177,6 +207,7 @@ After changing the catalog or the feature weights, rebuild the galaxy with `pyth
 | `model/daily.py` | Movie of the day |
 | `model/guess.py` | Daily puzzle and its clues |
 | `model/galaxy.py` | 3D layout (t-SNE), saved in `data/galaxy.json` |
+| `model/posters.py` | Image paths and the poster wall sheet |
 | `model/evaluate.py` | Comparison with the original model |
 | `utils/api.py` | TMDB poster and backdrop lookup |
 | `app.py` | Streamlit interface |
@@ -187,8 +218,9 @@ After changing the catalog or the feature weights, rebuild the galaxy with `pyth
 
 | Problem | Fix |
 | --- | --- |
-| "TMDB dataset files are missing" | Put both CSV files in `data/`, unzipped |
-| Posters are drawings, not real ones | Add your key to `.env` and restart the server |
+| "TMDB dataset files are missing" | `data/catalog.json.gz` is gone. Restore it from the repository |
+| The site feels slow | Turn off the fireplace room at the bottom of the page |
+| Posters are drawings, not real ones | Check that `image.tmdb.org` is not blocked on your network |
 | Port 8000 is in use | Run `$env:PORT = "9000"`, then start the server again |
 | The galaxy page says 3D graphics are off | Turn on hardware acceleration in your browser |
 | The first start takes minutes | `data/galaxy.json` is missing or doesn't match the catalog, so it is being rebuilt once |

@@ -30,8 +30,6 @@ def movie_to_dict(row: pd.Series, include_images: bool = True) -> dict:
         images = get_images(movie_id)
         payload["poster"] = images["poster"]
         payload["backdrop"] = images["backdrop"]
-        if images.get("tagline") and not payload["tagline"]:
-            payload["tagline"] = images["tagline"]
     return payload
 
 

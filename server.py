@@ -5,6 +5,7 @@ Run with: python server.py
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import date, timedelta
@@ -13,6 +14,7 @@ from pathlib import Path
 import uvicorn
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.convertors import Convertor, register_url_convertor
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
@@ -23,9 +25,10 @@ from starlette.staticfiles import StaticFiles
 
 from model.galaxy import load_layout
 from model.guess import MAX_GUESSES, GuessGame, clues, compare
-from model.preprocess import DatasetNotFoundError
+from model.preprocess import DATA_DIR, DatasetNotFoundError
 from model.recommender import MovieRecommender, load_recommender
-from utils.api import api_is_configured, get_image_urls
+from security import SecurityMiddleware
+from utils.api import SAVED_PATHS, get_image_urls, images_available
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 PAGE_SIZE = 30
@@ -36,6 +39,21 @@ SORTS = {
     "newest": ("release_date", False),
     "oldest": ("release_date", True),
 }
+
+
+class MovieIdConvertor(Convertor):
+    """Film ids in URLs. The length limit keeps absurdly long numbers from raising an error."""
+
+    regex = "[0-9]{1,9}"
+
+    def convert(self, value: str) -> int:
+        return int(value)
+
+    def to_string(self, value: int) -> str:
+        return str(value)
+
+
+register_url_convertor("movie", MovieIdConvertor())
 
 
 class FreshStaticFiles(StaticFiles):
@@ -96,6 +114,21 @@ def cards(frame) -> list[dict]:
     return [card(row) for _, row in frame.iterrows()]
 
 
+def load_wall(engine: MovieRecommender) -> dict | None:
+    try:
+        saved = json.loads((DATA_DIR / "wall.json").read_text(encoding="utf-8"))
+        rows = [engine.get_movie_by_id(movie_id) for movie_id in saved["ids"]]
+    except (OSError, ValueError, KeyError):
+        return None
+    if any(row is None for row in rows) or not (WEB_DIR / "wall.jpg").exists():
+        return None
+    films = [
+        [int(r["movie_id"]), str(r["title"]), str(r["year_display"]), list(r["genres_list"]), (SAVED_PATHS.get(int(r["movie_id"])) or [None])[0]]
+        for r in rows
+    ]
+    return {"columns": saved["columns"], "rows": saved["rows"], "films": films}
+
+
 def create_app(engine: MovieRecommender) -> Starlette:
     movies = engine.movies
     genres = sorted({genre for names in movies["genres_list"] for genre in names})
@@ -114,6 +147,7 @@ def create_app(engine: MovieRecommender) -> Starlette:
             for _, row in movies.iterrows()
         ]
     }
+    wall_body = load_wall(engine)
     decades = sorted({int(year) // 10 * 10 for year in movies["year"].dropna()}, reverse=True)
 
     def find(request: Request):
@@ -130,7 +164,7 @@ def create_app(engine: MovieRecommender) -> Starlette:
 
     def meta(request: Request):
         return JSONResponse(
-            {"count": len(movies), "genres": genres, "decades": decades, "images": api_is_configured()}
+            {"count": len(movies), "genres": genres, "decades": decades, "images": images_available()}
         )
 
     def today(request: Request):
@@ -212,7 +246,7 @@ def create_app(engine: MovieRecommender) -> Starlette:
     async def for_you(request: Request):
         try:
             body = await request.json()
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: nested too deeply
             raise bad_request("Expected a JSON body") from None
         if not isinstance(body, dict):
             raise bad_request("Expected a JSON object")
@@ -259,8 +293,19 @@ def create_app(engine: MovieRecommender) -> Starlette:
             }
         )
 
+    cached = {"Cache-Control": "public, max-age=3600"}
+
     def galaxy(request: Request):
-        return JSONResponse(galaxy_body)
+        return JSONResponse(galaxy_body, headers=cached)
+
+    def wall(request: Request):
+        """Films in the order their thumbnails appear in web/wall.jpg."""
+        if wall_body is None:
+            raise HTTPException(503, "The poster wall has not been built. Run: python -m model.posters")
+        return JSONResponse(wall_body, headers=cached)
+
+    def health(request: Request):
+        return JSONResponse({"ok": True})
 
     def deck(request: Request):
         """Well-known films to rate, mixed so the first few cover different tastes."""
@@ -285,17 +330,19 @@ def create_app(engine: MovieRecommender) -> Starlette:
             Route("/api/deck", deck),
             Route("/api/guess", guess),
             Route("/api/galaxy", galaxy),
+            Route("/api/wall", wall),
+            Route("/healthz", health),
             Route("/api/random", surprise),
             Route("/api/for-you", for_you, methods=["POST"]),
             Route("/api/movies", by_ids),
-            Route("/api/movies/{movie_id:int}", movie),
-            Route("/api/movies/{movie_id:int}/similar", similar),
-            Route("/api/movies/{movie_id:int}/images", images),
+            Route("/api/movies/{movie_id:movie}", movie),
+            Route("/api/movies/{movie_id:movie}/similar", similar),
+            Route("/api/movies/{movie_id:movie}/images", images),
             Route("/api/{rest:path}", api_missing),
             Mount("/static", FreshStaticFiles(directory=WEB_DIR)),
             Route("/{rest:path}", page),
         ],
-        middleware=[Middleware(GZipMiddleware, minimum_size=2000)],
+        middleware=[Middleware(SecurityMiddleware), Middleware(GZipMiddleware, minimum_size=2000)],
         exception_handlers={HTTPException: http_error},
     )
 
@@ -309,7 +356,16 @@ def main() -> int:
         return 1
     port = int(os.getenv("PORT", "8000"))
     print(f"MovieMind AI is ready at http://localhost:{port}")
-    uvicorn.run(create_app(engine), host=os.getenv("HOST", "127.0.0.1"), port=port, log_level="warning")
+    uvicorn.run(
+        create_app(engine),
+        host=os.getenv("HOST", "127.0.0.1"),
+        port=port,
+        log_level="warning",
+        server_header=False,
+        proxy_headers=False,  # security.py reads the forwarded address itself
+        limit_concurrency=200,
+        timeout_keep_alive=10,
+    )
     return 0
 
 

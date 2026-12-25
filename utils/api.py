@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Lock
 
 import requests
@@ -24,6 +26,18 @@ _cache: dict[int, tuple[float, dict]] = {}  # id -> (expires at, payload)
 _lock = Lock()
 
 
+def _load_paths() -> dict[int, list[str | None]]:
+    """Image paths collected by model/posters.py, so most films need no API call."""
+    try:
+        saved = json.loads((Path(__file__).resolve().parent.parent / "data" / "posters.json").read_text(encoding="utf-8"))
+        return {int(movie_id): paths for movie_id, paths in saved.items()}
+    except (OSError, ValueError):
+        return {}
+
+
+SAVED_PATHS = _load_paths()
+
+
 def get_tmdb_api_key() -> str | None:
     key = os.getenv("TMDB_API_KEY", "").strip()
     return key if key and key != EXAMPLE_KEY else None
@@ -31,6 +45,10 @@ def get_tmdb_api_key() -> str | None:
 
 def api_is_configured() -> bool:
     return get_tmdb_api_key() is not None
+
+
+def images_available() -> bool:
+    return bool(SAVED_PATHS) or api_is_configured()
 
 
 def _request_movie(tmdb_id: int, api_key: str) -> dict | None:
@@ -70,9 +88,10 @@ def fetch_tmdb_movie(tmdb_id: int) -> dict:
 
 def prefetch_images(tmdb_ids: list[int]) -> None:
     """Warm the cache for a whole grid at once instead of one poster at a time."""
-    if api_is_configured() and tmdb_ids:
+    missing = [tmdb_id for tmdb_id in tmdb_ids if tmdb_id not in SAVED_PATHS]
+    if api_is_configured() and missing:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            list(pool.map(fetch_tmdb_movie, tmdb_ids))
+            list(pool.map(fetch_tmdb_movie, missing))
 
 
 def _image_url(path: str | None, size: str, placeholder: str | None) -> str | None:
@@ -81,11 +100,11 @@ def _image_url(path: str | None, size: str, placeholder: str | None) -> str | No
 
 def get_image_urls(tmdb_id: int) -> dict[str, str | None]:
     """Real image URLs only; None where TMDB has nothing."""
-    data = fetch_tmdb_movie(tmdb_id)
-    return {
-        "poster": _image_url(data.get("poster_path"), "w500", None),
-        "backdrop": _image_url(data.get("backdrop_path"), "w1280", None),
-    }
+    poster, backdrop = SAVED_PATHS.get(int(tmdb_id)) or (None, None)
+    if not poster and not backdrop:
+        data = fetch_tmdb_movie(tmdb_id)
+        poster, backdrop = data.get("poster_path"), data.get("backdrop_path")
+    return {"poster": _image_url(poster, "w500", None), "backdrop": _image_url(backdrop, "w1280", None)}
 
 
 def get_images(tmdb_id: int) -> dict[str, str]:
@@ -94,5 +113,4 @@ def get_images(tmdb_id: int) -> dict[str, str]:
     return {
         "poster": urls["poster"] or PLACEHOLDER_POSTER,
         "backdrop": urls["backdrop"] or PLACEHOLDER_BACKDROP,
-        "tagline": str(fetch_tmdb_movie(tmdb_id).get("tagline") or ""),
     }

@@ -1,0 +1,12 @@
+# Render blueprint: New > Blueprint, then pick this repository.
+services:
+  - type: web
+    name: moviemind
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: TRUSTED_PROXIES
+        value: "1"
+      - key: HTTPS_ONLY
+        value: "1"

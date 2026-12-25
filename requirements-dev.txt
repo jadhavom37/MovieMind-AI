@@ -1,0 +1,4 @@
+# Everything in requirements.txt, plus the Streamlit interface, tests and data tools
+-r requirements.txt
+streamlit==1.67.0
+pillow
