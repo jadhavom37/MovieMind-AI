@@ -4,7 +4,7 @@ MovieMind AI is an animated movie discovery website. It picks a movie of the day
 
 ![Movie of the day](docs/screenshots/movie-of-the-day.jpg)
 
-**Contents:** [Features](#features) · [Screenshots](#screenshots) · [Quick start](#quick-start) · [How recommendations work](#how-recommendations-work) · [How the games and galaxy work](#how-the-games-and-galaxy-work) · [API](#api) · [Tests](#tests) · [Project structure](#project-structure) · [Troubleshooting](#troubleshooting)
+**Contents:** [Features](#features) · [Screenshots](#screenshots) · [Tech stack](#tech-stack) · [Quick start](#quick-start) · [How recommendations work](#how-recommendations-work) · [How the games and galaxy work](#how-the-games-and-galaxy-work) · [API](#api) · [Tests](#tests) · [Project structure](#project-structure) · [Troubleshooting](#troubleshooting)
 
 ## Features
 
@@ -33,15 +33,21 @@ MovieMind AI is an animated movie discovery website. It picks a movie of the day
 | --- | --- |
 | ![Guess the movie](docs/screenshots/guess-the-movie.jpg) | ![Movie battle](docs/screenshots/movie-battle.jpg) |
 
-## Built with
+## Tech stack
 
-| Part | Tools |
-| --- | --- |
-| Recommendations | Python, pandas, NumPy, SciPy, scikit-learn |
-| Web server | Starlette, Uvicorn |
-| Website | HTML, CSS, JavaScript modules, SVG, WebGL |
-| Posters | TMDB API |
-| Original interface | Streamlit |
+| Area | Technology | Used for |
+| --- | --- | --- |
+| Language | Python 3.11+, JavaScript (ES modules), HTML, CSS | Server and engine, website |
+| Data | pandas, NumPy | Cleaning and holding the film catalog |
+| Machine learning | scikit-learn, SciPy | TF-IDF features, sparse similarity, SVD and t-SNE for the galaxy |
+| Web server | Starlette, Uvicorn | JSON API and static files |
+| Graphics | WebGL, WebGL 2, SVG, Canvas | Fireplace, galaxy, poster wall, drawn posters |
+| 3D art | Blender | Rendering the fireplace room and its flames |
+| Storage | Browser localStorage | Likes, watchlist and scores. There is no database |
+| External service | TMDB | Posters and backdrops |
+| Testing | unittest, GitHub Actions | 30 tests, run on every push |
+| Deployment | Docker, Render | Container image and hosting setup |
+| Original interface | Streamlit | The first version, still included |
 
 ## Quick start
 
@@ -212,6 +218,7 @@ python art/pack.py renders/room renders/fire
 | `utils/api.py` | TMDB poster and backdrop lookup |
 | `app.py` | Streamlit interface |
 | `docs/screenshots/` | Images in this README |
+| `docs/wiki/` | Source of the GitHub wiki pages |
 | `tests/` | Engine, server, Streamlit and TMDB client tests |
 
 ## Troubleshooting
