@@ -146,12 +146,10 @@ function design(movie) {
   return { r, scene, colors, flip: r() < 0.5, zoom: 1 + r() * 0.35 };
 }
 
-export const palette = (movie) => design(movie).colors;
-
 export function poster(movie, extra = "") {
   const { r, scene, colors, flip, zoom } = design(movie);
   const longest = Math.max(...movie.title.split(/\s+/).map((word) => word.length));
-  const size = Math.min(17, 170 / Math.max(longest, 7), 62 / Math.sqrt(movie.title.length));
+  const size = Math.min(13, 135 / Math.max(longest, 7), 52 / Math.sqrt(movie.title.length));
   return `<div class="poster ${extra}" data-poster="${movie.id}" style="--bg:${colors[0]};--fg:${colors[3]};--size:${size.toFixed(1)}cqw">
     <svg viewBox="0 0 200 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g transform="translate(100 100) scale(${flip ? -zoom : zoom} ${zoom}) translate(-100 -100)">${scene.draw(r, colors)}</g>${path("M0 212H200V300H0Z", colors[0])}</svg>
     <span aria-hidden="true">${esc(movie.title)}</span></div>`;

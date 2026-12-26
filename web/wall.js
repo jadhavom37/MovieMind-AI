@@ -1,5 +1,6 @@
 // The poster wall: every film in one endless grid, with a lens that follows the pointer.
 import { esc } from "./art.js";
+import { icons } from "./icons.js";
 
 const HI = { columns: 9, rows: 7, width: 154, height: 231 };
 const VERTEX = `#version 300 es
@@ -23,7 +24,7 @@ void main(){
   vec2 q = abs(f - 0.5) * vec2(1.0, 1.5) - vec2(0.44, 0.69) + 0.07; float edge = length(max(q, 0.0)) - 0.07;
   c *= smoothstep(1.0, -1.0, edge * wide);
   c *= mix(0.42, 1.0, smoothstep(1.0, 0.55, t)) * mix(0.10, 1.0, data.g);
-  if (picked.x >= 0.0) c = slot == picked ? c + vec3(0.66, 0.55, 1.0) * smoothstep(1.5, 0.0, abs(edge * wide)) : c * 0.6;
+  if (picked.x >= 0.0) c = slot == picked ? c + vec3(1.0, 0.64, 0.36) * smoothstep(1.5, 0.0, abs(edge * wide)) : c * 0.6;
   color = vec4(c, 1.0);
 }`;
 
@@ -36,7 +37,7 @@ export async function wall({ api, toggle, facts, go, reduced, dialogOpen, onLeav
     html: `<section class="wall"><h1 class="hidden">Poster wall</h1>
       <canvas tabindex="0" aria-label="An endless wall of film posters. Arrow keys move, plus and minus zoom, Enter opens the film in the middle."></canvas>
       <div class="wall-tools"><label class="hidden" for="wall-genre">Genre</label><select id="wall-genre"><option value="">All genres</option>${genres.map((g) => `<option>${esc(g)}</option>`).join("")}</select>
-        <button type="button" class="ghost" id="wall-random">Pick for me</button><button type="button" class="round" data-zoom="1.35" aria-label="Zoom in">+</button><button type="button" class="round" data-zoom="0.74" aria-label="Zoom out">−</button></div>
+        <button type="button" class="ghost" id="wall-random">Pick for me</button><button type="button" class="round" data-zoom="1.35" aria-label="Zoom in">${icons.plus}</button><button type="button" class="round" data-zoom="0.74" aria-label="Zoom out">${icons.minus}</button></div>
       <p class="wall-name" aria-hidden="true"></p><aside class="star" aria-live="polite" hidden></aside></section>`,
     ready(alive) {
       const root = document.querySelector(".wall"), $ = (s) => root.querySelector(s);
@@ -151,12 +152,12 @@ export async function wall({ api, toggle, facts, go, reduced, dialogOpen, onLeav
       const open = async (slot) => {
         picked = slot; drift = false; name.hidden = true;
         const f = films[slot]; panel.hidden = false;
-        panel.innerHTML = `<button type="button" class="round" data-close aria-label="Close">×</button><div><h2>${esc(f.title)}</h2><p>${esc(f.year)}</p></div>`;
+        panel.innerHTML = `<button type="button" class="round" data-close aria-label="Close">${icons.close}</button><div><h2>${esc(f.title)}</h2><p>${esc(f.year)}</p></div>`;
         wake();
         try {
           const m = await api(`movies/${f.id}`);
           if (!alive() || picked !== slot) return;
-          panel.innerHTML = `<button type="button" class="round" data-close aria-label="Close">×</button><div><h2>${esc(m.title)}</h2><ul class="facts">${facts(m)}</ul><p class="blurb">${esc(m.overview)}</p><div class="actions"><button type="button" class="solid" data-open>Open this film</button>${toggle("liked", m)}${toggle("watch", m)}</div></div>`;
+          panel.innerHTML = `<button type="button" class="round" data-close aria-label="Close">${icons.close}</button><div><h2>${esc(m.title)}</h2><ul class="facts">${facts(m)}</ul><p class="blurb">${esc(m.overview)}</p><div class="actions"><button type="button" class="solid" data-open>Open this film</button>${toggle("liked", m)}${toggle("watch", m)}</div></div>`;
         } catch (error) { toast(error.message); }
       };
       panel.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) close(); else if (e.target.closest("[data-open]")) go(`/movie/${films[picked].id}`); });

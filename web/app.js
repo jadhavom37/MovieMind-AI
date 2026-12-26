@@ -1,7 +1,8 @@
-import { esc, palette, poster } from "./art.js";
+import { esc, poster } from "./art.js";
 import { battle } from "./battle.js";
 import { galaxy } from "./galaxy.js";
 import { guess } from "./guess.js";
+import { icons } from "./icons.js";
 import { filmMap } from "./map.js";
 import { startRoom } from "./room.js";
 import { wall } from "./wall.js";
@@ -21,14 +22,10 @@ async function api(path, options) {
   try { response = await fetch(`/api/${path}`, options); }
   catch { throw new Error("The MovieMind server isn't responding. Check that it is still running."); }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || "Something went wrong on the server.");
+  if (!response.ok) throw Object.assign(new Error(body.error || "Something went wrong on the server."), { missing: response.status === 404 });
   return body;
 }
 
-const icons = {
-  heart: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6c0 6.2-8.5 11.3-8.5 11.3Z"/></svg>',
-  mark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.6-6 4.6Z"/></svg>',
-};
 const labels = {
   liked: ["Like", "Liked"],
   watch: ["Add to watchlist", "On watchlist"],
@@ -121,11 +118,9 @@ function tvCard(text) {
   const card = document.createElement("canvas");
   card.width = 640; card.height = 360;
   const pen = card.getContext("2d");
-  const wash = pen.createLinearGradient(0, 0, 640, 360);
-  wash.addColorStop(0, "#3b2a8c"); wash.addColorStop(1, "#a3436b");
-  pen.fillStyle = wash; pen.fillRect(0, 0, 640, 360);
+  pen.fillStyle = "#1f1f1f"; pen.fillRect(0, 0, 640, 360);
   pen.fillStyle = "#fff"; pen.textAlign = "center"; pen.textBaseline = "middle";
-  pen.font = '900 60px "Big Shoulders Display", Impact, sans-serif';
+  pen.font = '600 48px Manrope, sans-serif';
   pen.fillText(text, 320, 180, 580);
   return card;
 }
@@ -170,7 +165,7 @@ function leader(day, then) {
     pen.strokeStyle = "#221c14"; pen.lineWidth = 3;
     for (const r of [120, 138]) { pen.beginPath(); pen.arc(320, 180, r, 0, 7); pen.stroke(); }
     pen.beginPath(); pen.moveTo(0, 180); pen.lineTo(640, 180); pen.moveTo(320, 0); pen.lineTo(320, 360); pen.stroke();
-    pen.fillStyle = "#221c14"; pen.font = '900 210px "Big Shoulders Display", Impact, sans-serif'; pen.textAlign = "center"; pen.textBaseline = "middle";
+    pen.fillStyle = "#221c14"; pen.font = '600 180px Manrope, sans-serif'; pen.textAlign = "center"; pen.textBaseline = "middle";
     pen.fillText(3 - Math.floor(t), 320, 192);
     room.show(card);
   }, 60);
@@ -201,16 +196,17 @@ const chips = (name, options, chosen = "") => `<fieldset class="chips"><legend c
 
 /* ---------- Views: each returns { title, html, ready } ---------- */
 
+const PROMISE = "Tell it one film you love. It reads the plot, the themes, the cast and the director, then shows you what to watch next and why.";
+
 async function home() {
   const day = localDate();
   const [today, popular] = await Promise.all([api(`today?date=${day}`), api("browse")]);
   const m = today.movie;
-  const [ground, , , light] = palette(m);
   const long = parseDate(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   return {
     title: "Movie of the day",
     html: `
-    <section class="today" style="--ground:${ground};--light:${light}">
+    <section class="today">
       <div class="today-text">
         <p class="kicker">Movie of the day, ${esc(long)}</p>
         <h1 class="${m.title.length > 24 ? "long" : ""}">${esc(m.title)}</h1>
@@ -218,24 +214,25 @@ async function home() {
         <ul class="facts">${facts(m)}</ul>
         <p class="overview">${esc(m.overview)}</p>
         <div class="actions"><a class="solid" href="/movie/${m.id}">See the film</a>${toggle("watch", m, true)}${toggle("liked", m, true)}</div>
-        <p class="next">Next film in <time id="countdown">--:--:--</time></p>
+        <p class="next">Next film in <time id="countdown"></time></p>
       </div>
       <div class="screen">${poster(m, "big")}</div>
       <div class="remote" role="group" aria-label="Fireplace room"><a class="ghost" id="on-tv" href="/movie/${m.id}">On TV: ${esc(m.title)}</a><button type="button" class="ghost" data-room="tv">Change channel</button><button type="button" class="ghost" data-room="fire">Stoke the fire</button><button type="button" class="ghost" data-room="lights">Lights</button></div>
     </section>
-    <section class="band strip-band"><h2>Earlier this week</h2>
+    <section class="band"><h2>Earlier this week</h2>
       <div class="strip" tabindex="0" role="group" aria-label="Earlier movies of the day">${today.previous.map((p) => `<a href="/movie/${p.id}">${poster(p)}<b>${esc(parseDate(p.date).toLocaleDateString(undefined, { weekday: "long" }))}</b><span>${esc(p.title)}</span></a>`).join("")}</div>
     </section>
     <section class="band" id="around"><h2>Films around ${esc(m.title)}</h2><div class="map"></div></section>
+    <section class="band promise"><p>${PROMISE.split(" ").map((word) => `<span>${word}</span>`).join(" ")}</p></section>
     <section class="band play"><h2>Play</h2><div class="doors">
-      <a href="/guess" class="door guess-door"><b>Guess the movie</b><span>Six tries, one blurred poster, a new puzzle every day.</span></a>
-      <a href="/battle" class="door battle-door"><b>Movie battle</b><span>Pick the better film and build your own top 10.</span></a>
-      <a href="/galaxy" class="door galaxy-door"><b>Movie galaxy</b><span>Fly through ${meta.count.toLocaleString()} films in 3D.</span></a>
-      <a href="/wall" class="door wall-door"><b>Poster wall</b><span>Nothing to watch? Look at everything at once.</span></a></div></section>
+      <a href="/guess" class="door"><img src="/static/doors/guess.webp" alt="" width="480" height="320" loading="lazy"><b>Guess the movie</b><span>Six tries, one blurred poster, a new puzzle every day.</span></a>
+      <a href="/battle" class="door"><img src="/static/doors/battle.webp" alt="" width="480" height="320" loading="lazy"><b>Movie battle</b><span>Pick the better film and build your own top 10.</span></a>
+      <a href="/galaxy" class="door"><img src="/static/doors/galaxy.webp" alt="" width="480" height="320" loading="lazy"><b>Movie galaxy</b><span>Fly through ${meta.count.toLocaleString()} films in 3D.</span></a>
+      <a href="/wall" class="door"><img src="/static/doors/wall.webp" alt="" width="480" height="320" loading="lazy"><b>Poster wall</b><span>Nothing to watch? Look at everything at once.</span></a></div></section>
     <section class="band" id="reel"><div class="head"><h2>Popular films</h2><a href="/browse">Browse all ${meta.count.toLocaleString()}</a></div>
       ${chips("Genre", [["", "All"], ...["Action", "Adventure", "Animation", "Comedy", "Drama", "Horror", "Romance", "Science Fiction", "Thriller"].map((g) => [g, g])])}
       <div class="reel">${grid(popular.movies.slice(0, 12))}</div></section>
-    <section class="band invite"><div><h2>${store.list("liked").length ? "Your picks are ready" : "Teach it your taste"}</h2><p>Swipe through a few films you know. Every like changes what comes next.</p></div><a class="solid" href="/for-you">${store.list("liked").length ? "See your picks" : "Start swiping"}</a></section>`,
+    <section class="band invite"><div><div><h2>${store.list("liked").length ? "Your picks are ready" : "Teach it your taste"}</h2><p>Swipe through a few films you know. Every like changes what comes next.</p></div><a class="solid" href="/for-you">${store.list("liked").length ? "See your picks" : "Start swiping"}</a></div></section>`,
     ready(alive) {
       channels = [m, ...popular.movies.slice(0, 20)]; channel = 0;
       leader(day, () => tune(m));
@@ -266,11 +263,10 @@ async function home() {
 
 async function film(id) {
   const m = await api(`movies/${id}`);
-  const [ground, , , light] = palette(m);
   return {
     title: m.title,
     html: `
-    <section class="film" style="--ground:${ground};--light:${light}">
+    <section class="film">
       <div class="backdrop" aria-hidden="true"></div>
       <div class="screen">${poster(m, "big hero-poster")}</div>
       <div class="film-text">
@@ -395,7 +391,7 @@ async function forYou() {
           const way = { liked: "130%, 0", disliked: "-130%, 0", skip: "0, 60%" }[choice];
           const spin = { liked: 24, disliked: -24, skip: 0 }[choice];
           top.classList.add(choice === "liked" ? "is-yes" : choice === "disliked" ? "is-no" : "is-skip");
-          await top.animate({ transform: `translate(${way}) rotate(${spin}deg)`, opacity: 0 }, { duration: 280, easing: "ease-in", fill: "forwards" }).finished.catch(() => {});
+          await top.animate({ transform: `translate(${way}) rotate(${spin}deg)`, opacity: 0 }, { duration: 500, easing: "cubic-bezier(.22,1,.36,1)", fill: "forwards" }).finished.catch(() => {});
         }
         busy = false;
         if (!alive()) return;
@@ -484,8 +480,39 @@ function route() {
   if (pathname === "/battle") return battle(kit);
   if (pathname === "/galaxy") return galaxy(kit);
   if (pathname === "/wall") return wall(kit);
-  return Promise.reject(new Error("There is no page at this address."));
+  return Promise.reject(Object.assign(new Error("There is no page at this address."), { missing: true }));
 }
+
+/* Sections rise into view once. The promise on the home page lights up word by word as it scrolls up the screen. */
+const risers = new IntersectionObserver((entries) => {
+  for (const { isIntersecting, boundingClientRect, target } of entries) {
+    if (!isIntersecting && boundingClientRect.top > 0) continue;
+    risers.unobserve(target);
+    target.classList.add("in");
+  }
+}, { rootMargin: "0px 0px -8% 0px" });
+function reveal() {
+  risers.disconnect();
+  main.querySelectorAll(".band:not(.first)").forEach((el) => { el.classList.add("reveal"); risers.observe(el); });
+  lightWords();
+}
+function lightWords() {
+  const text = $(".promise p");
+  if (!text) return;
+  const words = text.children, { top, height } = text.getBoundingClientRect();
+  const read = motion.matches ? 1 : (innerHeight * 0.85 - top) / (innerHeight * 0.4 + height);
+  for (let i = 0; i < words.length && i < read * words.length; i++) words[i].classList.add("lit");
+}
+
+/* On small screens the links live in a full height panel. */
+function setMenu(open) {
+  document.body.classList.toggle("menu-open", open);
+  $("#menu").setAttribute("aria-expanded", open);
+  main.inert = $("footer").inert = open;
+}
+$("#menu").addEventListener("click", () => setMenu(!document.body.classList.contains("menu-open")));
+addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.classList.contains("menu-open")) { setMenu(false); $("#menu").focus(); } });
+matchMedia("(min-width: 1101px)").addEventListener("change", () => setMenu(false));
 
 let onChange = () => {};
 let scrollTimer;
@@ -499,7 +526,7 @@ async function render(animate = true, { source = null, y = 0, focus = false } = 
     meta ||= await api("meta");
     view = await route();
   } catch (error) {
-    view = { title: "Not available", html: `<section class="band first"><h1>That didn't load</h1><p>${esc(error.message)}</p><p class="actions"><button type="button" class="solid" id="retry">Try again</button><a class="ghost" href="/">Go to today's film</a></p></section>`, ready: () => $("#retry").addEventListener("click", () => render()) };
+    view = { title: "Not available", html: `<section class="band first"><h1>${error.missing ? "This one isn't in the catalog" : "That didn't load"}</h1><p>${esc(error.message)}</p><div class="actions">${error.missing ? '<a class="solid" href="/">See today\'s film</a><a class="ghost" href="/browse">Browse films</a>' : '<button type="button" class="solid" id="retry">Try again</button><a class="ghost" href="/">See today\'s film</a>'}</div></section>`, ready: () => $("#retry")?.addEventListener("click", () => render()) };
   }
   if (!alive()) return;
   document.body.classList.remove("busy");
@@ -512,12 +539,12 @@ async function render(animate = true, { source = null, y = 0, focus = false } = 
     document.querySelectorAll(".top nav a").forEach((a) => {
       if (a.pathname === location.pathname) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
-    const menu = $(".top nav"), here = $("[aria-current]", menu);
-    if (here) menu.scrollLeft = here.offsetLeft - (menu.clientWidth - here.offsetWidth) / 2;
+    setMenu(false);
     scrollTo({ top: y, behavior: "instant" });
     setRoom();
     if (focus) main.focus({ preventScroll: true });
     hydrate(main);
+    reveal();
     view.ready?.(alive);
   };
   if (animate && document.startViewTransition && !motion.matches) {
@@ -542,8 +569,9 @@ function go(url, source = null, { replace = false, keep = false } = {}) {
 
 history.scrollRestoration = "manual";
 addEventListener("popstate", (e) => { clearTimeout(scrollTimer); dialog.close(); render(true, { y: e.state?.y || 0 }); });
+let scrollFrame = 0;
 addEventListener("scroll", () => {
-  dim();
+  scrollFrame ||= requestAnimationFrame(() => { scrollFrame = 0; dim(); lightWords(); });
   clearTimeout(scrollTimer);
   scrollTimer = setTimeout(() => history.replaceState({ y: scrollY }, ""), 200);
 }, { passive: true });
@@ -576,6 +604,7 @@ document.addEventListener("click", (e) => {
   if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
   dialog.close();
+  setMenu(false);
   if (link.pathname + link.search === location.pathname + location.search) { scrollTo({ top: 0, behavior: motion.matches ? "instant" : "smooth" }); return; }
   go(link.pathname + link.search, $(".poster", link));
 });

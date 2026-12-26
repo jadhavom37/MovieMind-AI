@@ -1,5 +1,6 @@
 // Movie galaxy: every film is a star in 3D, drawn with WebGL. Similar films cluster together.
 import { esc, poster } from "./art.js";
+import { icons } from "./icons.js";
 
 const COLORS = {
   Horror: "#ff4d4d", "Science Fiction": "#4da3ff", Animation: "#ffd84d", Fantasy: "#c77dff", Romance: "#ff8fc7",
@@ -20,7 +21,7 @@ void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard;
   float core = smoothstep(0.34, 0.2, d); float halo = pow(1.0 - d, 2.0) * 0.55;
   gl_FragColor = vec4(mix(color, vec3(1.0), core * 0.12) * glow * (core * 0.6 + halo * 0.7), 1.0); }`;
 const LINE_VERTEX = "attribute vec3 p; uniform mat4 m; void main(){ gl_Position = m * vec4(p, 1.0); }";
-const LINE_FRAGMENT = "precision mediump float; void main(){ gl_FragColor = vec4(0.45, 0.36, 0.8, 1.0); }";
+const LINE_FRAGMENT = "precision mediump float; void main(){ gl_FragColor = vec4(0.8, 0.51, 0.29, 1.0); }";
 
 function program(gl, vertex, fragment) {
   const result = gl.createProgram();
@@ -46,7 +47,7 @@ export async function galaxy({ api, hydrate, go, reduced, dialogOpen, onLeave, t
       <div class="names" aria-hidden="true"></div>
       <div class="fly"><form><input id="fly-to" type="search" placeholder="Fly to a film" aria-label="Fly to a film" autocomplete="off" maxlength="100"><div class="options"></div></form>
         <div class="legend" role="group" aria-label="Highlight a genre">${Object.entries(COLORS).map(([g, c]) => `<button type="button" aria-pressed="false" data-genre="${g}"><i style="background:${c}"></i>${g}</button>`).join("")}</div></div>
-      <div class="zoom"><button type="button" class="round" data-zoom="0.6" aria-label="Zoom in">+</button><button type="button" class="round" data-zoom="1.6" aria-label="Zoom out">−</button><button type="button" class="ghost" id="recenter">Whole galaxy</button></div>
+      <div class="zoom"><button type="button" class="round" data-zoom="0.6" aria-label="Zoom in">${icons.plus}</button><button type="button" class="round" data-zoom="1.6" aria-label="Zoom out">${icons.minus}</button><button type="button" class="ghost" id="recenter">Whole galaxy</button></div>
       <aside class="star" aria-live="polite" hidden></aside>
       <p class="how">Drag to turn, scroll or pinch to fly, click a star to visit it.</p></section>`,
     ready(alive) {
@@ -125,7 +126,7 @@ export async function galaxy({ api, hydrate, go, reduced, dialogOpen, onLeave, t
       const draw = () => {
         updateMatrix();
         gl.viewport(0, 0, canvas.width, canvas.height);
-        gl.clearColor(0.027, 0.02, 0.08, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
         if (lineCount) {
           gl.useProgram(lines); gl.uniformMatrix4fv(gl.getUniformLocation(lines, "m"), false, matrix);
@@ -183,7 +184,7 @@ export async function galaxy({ api, hydrate, go, reduced, dialogOpen, onLeave, t
         chosen = i; spin = false; neighbours = []; lineCount = 0;
         const f = films[i];
         panel.hidden = false;
-        panel.innerHTML = `<button type="button" class="round" data-close aria-label="Close">×</button>${poster(f)}<div><h2>${esc(f.title)}</h2><p>${esc(f.year)}${f.genres.length ? `, ${esc(f.genres.slice(0, 3).join(", "))}` : ""}</p><button type="button" class="solid" data-open>Open this film</button><h3>Closest films</h3><ul></ul></div>`;
+        panel.innerHTML = `<button type="button" class="round" data-close aria-label="Close">${icons.close}</button>${poster(f)}<div><h2>${esc(f.title)}</h2><p>${esc(f.year)}${f.genres.length ? `, ${esc(f.genres.slice(0, 3).join(", "))}` : ""}</p><button type="button" class="solid" data-open>Open this film</button><h3>Closest films</h3><ul></ul></div>`;
         hydrate(panel);
         relight();
         fly({ x: f.x, y: f.y, z: f.z, dist: 0.55 });

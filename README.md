@@ -198,7 +198,7 @@ python art/pack.py renders/room renders/fire
 | --- | --- |
 | `server.py` | Web server and JSON API |
 | `security.py` | Headers, rate limits and request size limit |
-| `web/` | The website: `app.js` (pages), `room.js` (fireplace room), `wall.js` (poster wall), `map.js` (film map), `art.js` (drawn posters), `guess.js`, `battle.js`, `galaxy.js`, `store.js` (saved data) |
+| `web/` | The website: `app.js` (pages), `room.js` (fireplace room), `wall.js` (poster wall), `map.js` (film map), `art.js` (drawn posters), `guess.js`, `battle.js`, `galaxy.js`, `store.js` (saved data), `icons.js`, `doors/` (game card pictures) |
 | `art/` | Blender scripts for the fireplace room |
 | `model/preprocess.py` | Load, merge and clean the CSV files |
 | `model/train_model.py` | Build the weighted features |

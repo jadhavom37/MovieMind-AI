@@ -91,7 +91,7 @@ export async function guess({ api, toast, hydrate, localDate, reduced }) {
           draw();
           if (!state.answer) {
             input.focus({ preventScroll: true });
-            if (!reduced()) $(".mystery").animate([{ transform: "translateX(0)" }, { transform: "translateX(-9px)" }, { transform: "translateX(8px)" }, { transform: "translateX(0)" }], 260);
+            if (!reduced()) $(".mystery").animate([{ transform: "translateX(0)" }, { transform: "translateX(-9px)" }, { transform: "translateX(8px)" }, { transform: "translateX(0)" }], { duration: 500, easing: "cubic-bezier(.22,1,.36,1)" });
           }
         } catch (error) { toast(error.message); }
         finally { busy = false; }

@@ -54,8 +54,8 @@ export async function battle({ api, toast, hydrate, reduced, dialogOpen, onLeave
         if (reduced()) return;
         for (const el of podium.children) {
           const old = before.get(el.dataset.id), now = el.getBoundingClientRect();
-          if (old && (old.top !== now.top || old.left !== now.left)) el.animate([{ transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" });
-          else if (!old && before.size) el.animate([{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], 320);
+          if (old && (old.top !== now.top || old.left !== now.left)) el.animate([{ transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, { transform: "none" }], { duration: 500, easing: "cubic-bezier(.22,1,.36,1)" });
+          else if (!old && before.size) el.animate([{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], { duration: 500, easing: "cubic-bezier(.22,1,.36,1)" });
         }
       };
       const next = async (winner) => {
@@ -73,7 +73,7 @@ export async function battle({ api, toast, hydrate, reduced, dialogOpen, onLeave
           showTop();
         }
         if (!reduced()) {
-          const ease = { duration: 420, easing: "ease-in", fill: "forwards" };
+          const ease = { duration: 500, easing: "cubic-bezier(.22,1,.36,1)", fill: "forwards" };
           await Promise.all([...ring.querySelectorAll(".fighter")].map((el, i) => {
             const frames = winner === null ? { opacity: 0, transform: "translateY(30px)" }
               : i === winner ? [{ transform: "none" }, { transform: "scale(1.07)", offset: .4 }, { transform: "scale(1.07)", opacity: 1, offset: .8 }, { transform: "scale(1.07)", opacity: 0 }]

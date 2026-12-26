@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MovieMind AI</title>
 <meta name="description" content="A new movie of the day, a map of similar films, and recommendations that learn your taste.">
-<meta name="theme-color" content="#0f0c24">
+<meta name="theme-color" content="#131209">
 <link rel="icon" href="/static/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Figtree:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/static/style.css">
 <script type="module" src="/static/app.js"></script>
 </head>
@@ -18,23 +18,24 @@
 <div id="veil" aria-hidden="true"></div>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="/"><img src="/static/icon.png" alt="" width="46" height="38">MovieMind</a>
-  <nav aria-label="Main">
-    <a href="/">Today</a>
-    <a href="/guess">Guess</a>
-    <a href="/battle">Battle</a>
-    <a href="/galaxy">Galaxy</a>
-    <a href="/wall">Wall</a>
-    <a href="/browse">Browse</a>
-    <a href="/for-you">For you</a>
-    <a href="/saved">Saved</a>
+  <a class="brand" href="/"><img src="/static/icon.png" alt="" width="32" height="27">MovieMind</a>
+  <nav id="nav" aria-label="Main">
+    <a style="--i:1" href="/">Today</a>
+    <a style="--i:2" href="/guess">Guess</a>
+    <a style="--i:3" href="/battle">Battle</a>
+    <a style="--i:4" href="/galaxy">Galaxy</a>
+    <a style="--i:5" href="/wall">Wall</a>
+    <a style="--i:6" href="/browse">Browse</a>
+    <a style="--i:7" href="/for-you">For you</a>
+    <a style="--i:8" href="/saved">Saved</a>
   </nav>
   <div class="tools">
-    <button class="ghost" id="surprise" type="button">Surprise me</button>
-    <button class="ghost" id="open-search" type="button" aria-keyshortcuts="/">Search <kbd>/</kbd></button>
+    <button id="surprise" type="button">Surprise me</button>
+    <button id="open-search" type="button" aria-keyshortcuts="/" aria-label="Search" title="Search (press /)"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></svg></button>
+    <button id="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav"><i></i><i></i></button>
   </div>
 </header>
-<main id="main" tabindex="-1"><p class="loading">Loading the catalog…</p></main>
+<main id="main" tabindex="-1"><div class="bones" role="status" aria-label="Loading the catalog"><i></i><i></i><i></i><i></i></div></main>
 <footer>
   <button class="ghost" id="room-toggle" type="button" aria-pressed="true">Turn off the fireplace room</button>
   <p>Your likes and watchlist stay in this browser.</p>
